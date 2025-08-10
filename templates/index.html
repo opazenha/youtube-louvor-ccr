@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Download Louvor CCR</title>
+    <style>
+      :root {
+        --bg: #0a0a0a;        /* preto */
+        --card: #121212;      /* cinza bem escuro */
+        --text: #f5f5f5;      /* branco suave */
+        --muted: #bdbdbd;     /* cinza claro */
+        --border: #2a2a2a;    /* borda cinza */
+        --primary: #ffffff;   /* branco (sem cor) */
+        --primary-hover: #d9d9d9; /* cinza claro */
+      }
+      body {
+        margin: 0;
+        font-family: system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, "Apple Color Emoji", "Segoe UI Emoji";
+        background: #000; /* fundo preto */
+        color: var(--text);
+        display: grid;
+        min-height: 100vh;
+        place-items: center;
+      }
+      .card {
+        width: min(560px, 92vw);
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        padding: 24px;
+        box-shadow: 0 10px 30px rgba(0,0,0,0.35), inset 0 1px 0 rgba(255,255,255,0.03);
+      }
+      h1 {
+        margin: 0 0 8px 0;
+        font-size: 1.4rem;
+      }
+      p { color: var(--muted); margin: 0 0 18px 0; }
+      form { display: grid; gap: 12px; }
+      .row { display: grid; grid-template-columns: 1fr auto; gap: 12px; }
+      input[type="url"] {
+        width: 100%;
+        padding: 14px 16px;
+        border-radius: 10px;
+        border: 1px solid var(--border);
+        background: #0c0c0c;
+        color: var(--text);
+        outline: none;
+      }
+      input[type="url"]::placeholder { color: #8e8e8e; }
+      button {
+        padding: 14px 18px;
+        border-radius: 10px;
+        border: none;
+        background: var(--primary);
+        color: #000;
+        font-weight: 600;
+        cursor: pointer;
+      }
+      button:hover { background: var(--primary-hover); }
+      .message { margin-top: 10px; color: var(--text); font-weight: 500; }
+      .status { margin-top: 10px; color: var(--text); font-size: 0.95rem; }
+      .footer { margin-top: 12px; color: var(--muted); font-size: 0.9rem; }
+      .hint { font-size: 0.9rem; color: var(--muted); }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <h1>Download Louvor CCR</h1>
+      <p>Cole a URL do YouTube e clique em Baixar MP3. O download iniciará automaticamente quando estiver pronto.</p>
+      <form id="form" method="post" action="#">
+        <div class="row">
+          <input id="url" type="url" name="url" placeholder="https://www.youtube.com/watch?v=..." required />
+          <button id="submit" type="submit">Baixar MP3</button>
+        </div>
+      </form>
+      <div id="status" class="status">Status: aguardando...</div>
+      {% if message %}
+        <div class="message">{{ message }}</div>
+      {% endif %}
+    </main>
+    <script>
+      const form = document.getElementById('form');
+      const urlInput = document.getElementById('url');
+      const submitBtn = document.getElementById('submit');
+      const statusBox = document.getElementById('status');
+
+      function setStatus(text) {
+        statusBox.textContent = `Status: ${text}`;
+      }
+
+      async function startJob(url) {
+        const res = await fetch('/api/start', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ url })
+        });
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          throw new Error(data.error || 'Falha ao iniciar.');
+        }
+        const data = await res.json();
+        return data.job_id;
+      }
+
+      async function pollStatus(jobId) {
+        while (true) {
+          // aguarda 1200ms entre consultas
+          await new Promise(r => setTimeout(r, 1200));
+          const res = await fetch(`/api/status/${jobId}`);
+          if (!res.ok) throw new Error('Falha ao consultar status.');
+          const s = await res.json();
+          if (s.message) setStatus(s.message);
+          if (s.done) return s;
+        }
+      }
+
+      function triggerDownload(jobId) {
+        const a = document.createElement('a');
+        a.href = `/api/download/${jobId}`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+      }
+
+      form.addEventListener('submit', async (e) => {
+        e.preventDefault();
+        const url = urlInput.value.trim();
+        if (!url) return;
+        submitBtn.disabled = true;
+        urlInput.disabled = true;
+        setStatus('iniciando...');
+        try {
+          const jobId = await startJob(url);
+          setStatus('processando...');
+          const result = await pollStatus(jobId);
+          if (result.success) {
+            setStatus('concluído! iniciando download...');
+            triggerDownload(jobId);
+          } else {
+            setStatus(result.message || 'ocorreu um erro.');
+          }
+        } catch (err) {
+          setStatus(err.message);
+        } finally {
+          submitBtn.disabled = false;
+          urlInput.disabled = false;
+        }
+      });
+    </script>
+  </body>
+</html>
